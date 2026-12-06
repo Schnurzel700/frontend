@@ -7,6 +7,8 @@
     @wheel.passive="pauseFollow"
     @touchstart.passive="pauseFollow"
     @pointerdown="pauseFollow"
+    @pointerup="cancelPress"
+    @pointercancel="cancelPress"
   >
     <Transition name="intro-fade">
       <div v-if="beforeFirstLyric" class="lyrics-intro">
@@ -33,8 +35,8 @@
         :line="line"
         :index="index"
         :active-index="activeLyricIndex"
-        :seekable="false"
-        :pressed="false"
+        :seekable="isSeekable(line)"
+        :pressed="pressedIndex === index"
         :prose="!!props.transcript"
         :filled-notes="filledNoteCount"
         :note-fill-percent="currentNoteFillPercent"
@@ -45,6 +47,12 @@
         :unsung-word-color="unsungWordColor"
         :unsung-note-color="unsungNoteColor"
         :accent-color="accentColor"
+        @pointerdown="pressLine(index, line, $event)"
+        @pointermove="moveLine($event)"
+        @pointerup="releaseLine(index, line)"
+        @pointercancel="cancelPress"
+        @keydown.enter.prevent="seekLine(index, line)"
+        @keydown.space.prevent="seekLine(index, line)"
       />
     </div>
   </div>
@@ -101,6 +109,11 @@ const props = withDefaults(defineProps<Props>(), {
   highlightAhead: true,
   scale: 1,
 });
+
+const emit = defineEmits<{ seek: [position: number] }>();
+
+/** How far a pointer may move before a press becomes a scroll, in pixels. */
+const PRESS_MOVE_THRESHOLD = 8;
 
 const DEFAULT_CONTEXT_LINES = 3;
 
@@ -163,6 +176,56 @@ const elementOf = (target: unknown): HTMLElement | null => {
 
 const setLineRef = (target: unknown, index: number) =>
   setLineElement(elementOf(target), index);
+
+const isSeekable = (line: DisplayLine) => !line.isBreak && line.time > 0;
+
+const seekLine = (index: number, line: DisplayLine) => {
+  if (!isSeekable(line)) return;
+  resumeFollow();
+  emit("seek", line.time);
+  // Move to the line that was chosen, not to the line still playing while the
+  // player has not acted on the seek yet.
+  nextTick(() => scrollTo(index));
+};
+
+// A press holds the line still under the finger; moving cancels the seek, and
+// letting go on the same line jumps there.
+const pressedIndex = ref<number | null>(null);
+const pressOrigin = ref<{ x: number; y: number } | null>(null);
+const pressMoved = ref(false);
+
+const pressLine = (index: number, line: DisplayLine, event: PointerEvent) => {
+  if (!isSeekable(line)) return;
+  pressedIndex.value = index;
+  pressOrigin.value = { x: event.clientX, y: event.clientY };
+  pressMoved.value = false;
+  // A captured touch would swallow the scroll gesture that starts on a line.
+  if (event.pointerType === "mouse") {
+    (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(
+      event.pointerId,
+    );
+  }
+};
+
+const moveLine = (event: PointerEvent) => {
+  if (pressedIndex.value === null || !pressOrigin.value) return;
+  pressMoved.value =
+    Math.abs(event.clientX - pressOrigin.value.x) > PRESS_MOVE_THRESHOLD ||
+    Math.abs(event.clientY - pressOrigin.value.y) > PRESS_MOVE_THRESHOLD;
+};
+
+const releaseLine = (index: number, line: DisplayLine) => {
+  if (pressedIndex.value === index && !pressMoved.value) {
+    seekLine(index, line);
+  }
+  cancelPress();
+};
+
+const cancelPress = () => {
+  pressedIndex.value = null;
+  pressOrigin.value = null;
+  pressMoved.value = false;
+};
 
 const beforeFirstLyric = computed(() => {
   // The intro card announces a song about to start, which a transcript is not.
