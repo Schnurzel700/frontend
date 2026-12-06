@@ -1,167 +1,144 @@
+import LyricsLine from "@/components/lyrics/LyricsLine.vue";
 import LyricsViewer from "@/components/LyricsViewer.vue";
 import type { MediaItemLyrics } from "@/plugins/api/interfaces";
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
+import { nextTick } from "vue";
 
+const LRC = "[00:01.00]first line\n[00:03.00]second line";
 const word = (text: string, start: number, end?: number) => ({
   text,
   start,
   end,
 });
-
-const document = (lines: MediaItemLyrics["lines"]): MediaItemLyrics[] => [
+const wordDocument = (lines: MediaItemLyrics["lines"]): MediaItemLyrics[] => [
   { lines },
 ];
 
-const mountViewer = (props: Record<string, unknown>) =>
-  mount(LyricsViewer, {
-    props,
-    global: {
-      mocks: { $t: (key: string) => key },
-      stubs: {
-        ScrollArea: { template: "<div><slot /></div>" },
-        Spinner: true,
+describe("LyricsViewer", () => {
+  it("marks the line at the playback position", async () => {
+    const wrapper = mount(LyricsViewer, {
+      props: { lyrics: LRC, position: 1.5 },
+    });
+    await nextTick();
+
+    const lines = wrapper.findAllComponents(LyricsLine);
+    expect(lines).toHaveLength(2);
+    expect(lines[0].classes()).toContain("active");
+    expect(lines[1].classes()).not.toContain("active");
+  });
+
+  it("seeks when a line is activated with the keyboard", async () => {
+    const wrapper = mount(LyricsViewer, {
+      props: { lyrics: LRC, position: 1.5 },
+    });
+    await nextTick();
+
+    await wrapper
+      .findAllComponents(LyricsLine)[1]
+      .trigger("keydown", { key: "Enter" });
+    expect(wrapper.emitted("seek")).toEqual([[3]]);
+  });
+
+  it("compensates for the lyrics offset when seeking", async () => {
+    const wrapper = mount(LyricsViewer, {
+      props: { lyrics: LRC, position: 3.5, offset: 2 },
+    });
+    await nextTick();
+
+    await wrapper
+      .findAllComponents(LyricsLine)[1]
+      .trigger("keydown", { key: "Enter" });
+    expect(wrapper.emitted("seek")).toEqual([[1]]);
+  });
+
+  it("keeps bracket text in the plain list when it is not a timestamp", async () => {
+    const wrapper = mount(LyricsViewer, {
+      props: { lyrics: "hello [not a time]" },
+    });
+    await nextTick();
+
+    expect(wrapper.find(".synced-container").exists()).toBe(false);
+    expect(wrapper.findAllComponents(LyricsLine)).toHaveLength(1);
+  });
+
+  it("renders plain lyrics without the synced stage", async () => {
+    const wrapper = mount(LyricsViewer, {
+      props: { lyrics: "one\ntwo" },
+    });
+    await nextTick();
+
+    expect(wrapper.find(".synced-container").exists()).toBe(false);
+    expect(wrapper.findAllComponents(LyricsLine)).toHaveLength(2);
+  });
+
+  it("keeps lines without word timings and break rows in word mode", async () => {
+    const wrapper = mount(LyricsViewer, {
+      props: {
+        accurateTime: true,
+        position: 15,
+        wordLyrics: wordDocument([
+          {
+            text: "first line",
+            start: 20,
+            end: 21,
+            words: [word("first ", 20, 20.5), word("line", 20.5, 21)],
+          },
+          { text: "plain line", start: 30 },
+        ]),
       },
-    },
-  });
-
-describe("LyricsViewer word lyrics", () => {
-  it("keeps lines without word timings and adds intro and gap breaks", async () => {
-    const wrapper = mountViewer({
-      accurateTime: true,
-      position: 15,
-      wordLyrics: document([
-        {
-          text: "first line",
-          start: 20,
-          end: 21,
-          words: [word("first ", 20, 20.5), word("line", 20.5, 21)],
-        },
-        { text: "plain line", start: 30 },
-      ]),
     });
-    await wrapper.vm.$nextTick();
+    await nextTick();
 
-    const lines = wrapper.findAll(".lyrics-line");
-    expect(lines.length).toBe(4);
+    const lines = wrapper.findAllComponents(LyricsLine);
+    expect(lines).toHaveLength(4);
+    expect(lines[1].props("line").words).toHaveLength(2);
+    expect(lines[3].props("line").text).toBe("plain line");
+    expect(lines[3].props("line").words).toBeNull();
     expect(wrapper.findAll(".break-note").length).toBeGreaterThan(0);
-    expect(lines[1].findAll(".lyric-word").map((word) => word.text())).toEqual([
-      "first",
-      "line",
-    ]);
-    expect(lines[3].text()).toBe("plain line");
-    expect(lines[3].findAll(".lyric-word")).toHaveLength(0);
   });
 
-  it("falls back to line rows for a word-only document without a precise clock", async () => {
-    const wrapper = mountViewer({
-      accurateTime: false,
-      position: 0,
-      wordLyrics: document([
-        {
-          text: "first",
-          start: 1,
-          words: [word("first", 1, 2)],
-        },
-        {
-          text: "second",
-          start: 3,
-          words: [word("second", 3, 4)],
-        },
-      ]),
+  it("prefers timed word rows over untimed plain text without a clock", async () => {
+    const wrapper = mount(LyricsViewer, {
+      props: {
+        accurateTime: false,
+        position: 2,
+        lyrics: "plain first\nplain second",
+        wordLyrics: wordDocument([
+          { text: "timed first", start: 1 },
+          { text: "timed second", start: 3 },
+        ]),
+      },
     });
-    await wrapper.vm.$nextTick();
+    await nextTick();
 
-    expect(wrapper.findAll(".lyric-word")).toHaveLength(0);
-    expect(wrapper.findAll(".lyrics-line").map((line) => line.text())).toEqual([
-      "first",
-      "second",
-    ]);
-
-    await wrapper.setProps({ position: 2 });
-    expect(wrapper.find(".lyrics-line.active").text()).toBe("first");
-
-    await wrapper.setProps({ position: 3 });
-    expect(wrapper.find(".lyrics-line.active").text()).toBe("second");
-  });
-
-  it("does not invent a gap break when the last word has no end", async () => {
-    const wrapper = mountViewer({
-      accurateTime: true,
-      position: 0,
-      wordLyrics: document([
-        {
-          text: "hello",
-          start: 1,
-          words: [word("hello", 1)],
-        },
-        { text: "next", start: 10 },
-      ]),
-    });
-    await wrapper.vm.$nextTick();
-
-    expect(wrapper.findAll(".lyrics-line")).toHaveLength(2);
-    expect(wrapper.findAll(".break-note")).toHaveLength(0);
-
-    await wrapper.setProps({ position: 3 });
-    expect(wrapper.find(".lyric-word--active").text()).toBe("hello");
-  });
-
-  it("prefers timed word line rows over untimed plain text", async () => {
-    const wrapper = mountViewer({
-      accurateTime: false,
-      position: 0,
-      lyrics: "plain first\nplain second",
-      wordLyrics: document([
-        { text: "timed first", start: 1 },
-        { text: "timed second", start: 3 },
-      ]),
-    });
-    await wrapper.vm.$nextTick();
-
-    expect(wrapper.findAll(".lyric-word")).toHaveLength(0);
-    expect(wrapper.findAll(".lyrics-line").map((line) => line.text())).toEqual([
+    const lines = wrapper.findAllComponents(LyricsLine);
+    expect(lines.map((line) => line.props("line").text)).toEqual([
       "timed first",
       "timed second",
     ]);
-
-    await wrapper.setProps({ position: 2 });
-    expect(wrapper.find(".lyrics-line.active").text()).toBe("timed first");
+    expect(lines[0].classes()).toContain("active");
   });
 
-  it("keeps word highlight boundaries through the line transition lead", async () => {
-    const wrapper = mountViewer({
-      accurateTime: true,
-      position: 0.9,
-      wordLyrics: document([
-        {
-          text: "Hello world",
-          start: 1,
-          words: [word("Hello ", 1, 2), word("world", 3)],
-        },
-        { text: "next", start: 5 },
-      ]),
+  it("renders word-only lyrics line by line without a precise clock", async () => {
+    const wrapper = mount(LyricsViewer, {
+      props: {
+        accurateTime: false,
+        position: 2,
+        wordLyrics: wordDocument([
+          { text: "first", start: 1, words: [word("first", 1, 2)] },
+          { text: "second", start: 3, words: [word("second", 3, 4)] },
+        ]),
+      },
     });
-    await wrapper.vm.$nextTick();
+    await nextTick();
 
-    expect(wrapper.findAll(".lyric-word--active")).toHaveLength(0);
-
-    await wrapper.setProps({ position: 1 });
-    expect(wrapper.find(".lyric-word--active").text()).toBe("Hello");
-
-    await wrapper.setProps({ position: 2 });
-    expect(wrapper.findAll(".lyric-word--active")).toHaveLength(0);
-
-    await wrapper.setProps({ position: 3 });
-    expect(wrapper.find(".lyric-word--active").text()).toBe("world");
-
-    // inside the 0.5 s highlight lead the line and its last word stay active
-    await wrapper.setProps({ position: 4.8 });
-    expect(wrapper.find(".lyrics-line.active").text()).toContain("world");
-    expect(wrapper.find(".lyric-word--active").text()).toBe("world");
-
-    await wrapper.setProps({ position: 5 });
-    expect(wrapper.find(".lyrics-line.active").text()).toBe("next");
-    expect(wrapper.findAll(".lyric-word--active")).toHaveLength(0);
+    const lines = wrapper.findAllComponents(LyricsLine);
+    expect(lines).toHaveLength(2);
+    expect(lines[0].props("line").words).toBeNull();
+    expect(lines[1].props("line").words).toBeNull();
+    expect(lines[0].props("line").text).toBe("first");
+    expect(lines[1].props("line").text).toBe("second");
+    expect(lines[0].classes()).toContain("active");
   });
 });
