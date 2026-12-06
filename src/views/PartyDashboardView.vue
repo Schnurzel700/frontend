@@ -163,6 +163,8 @@
             :stream-details="store.curQueueItem?.streamdetails"
             :lyrics="currentLyrics.plain"
             :lrc-lyrics="currentLyrics.synced"
+            :word-lyrics="currentLyrics.words"
+            :accurate-time="accurateTime"
             :anticipation="10"
             :highlight-ahead="highlightAhead"
           />
@@ -231,6 +233,8 @@
               :stream-details="store.curQueueItem?.streamdetails"
               :lyrics="currentLyrics.plain"
               :lrc-lyrics="currentLyrics.synced"
+              :word-lyrics="currentLyrics.words"
+              :accurate-time="accurateTime"
               :highlight-ahead="highlightAhead"
               :text-color="lyricsTextColor"
             />
@@ -353,8 +357,10 @@ import api from "@/plugins/api";
 import {
   EventMessage,
   EventType,
+  MediaItemLyrics,
   MediaType,
   PlaybackState,
+  PlayerFeature,
   QueueItem,
   Scope,
   Track,
@@ -558,13 +564,18 @@ const queueItems = ref<QueueItem[]>([]);
 const lastFetchedOffset = ref<number>(0);
 
 // Lyrics state
-const currentLyrics = ref<{ plain: string | null; synced: string | null }>({
+const currentLyrics = ref<{
+  plain: string | null;
+  synced: string | null;
+  words: MediaItemLyrics[] | null;
+}>({
   plain: null,
   synced: null,
+  words: null,
 });
 
 const fetchLyrics = async () => {
-  currentLyrics.value = { plain: null, synced: null };
+  currentLyrics.value = { plain: null, synced: null, words: null };
 
   const mediaItem = store.curQueueItem?.media_item;
   if (!mediaItem || mediaItem.media_type !== MediaType.TRACK) return;
@@ -572,20 +583,30 @@ const fetchLyrics = async () => {
   const track = mediaItem as Track;
   const existingPlain = track.metadata.lyrics?.trim() || null;
   const existingSynced = track.metadata.lrc_lyrics?.trim() || null;
+  const existingWords = track.metadata.word_lyrics ?? null;
 
-  if (existingPlain || existingSynced) {
-    currentLyrics.value = { plain: existingPlain, synced: existingSynced };
+  if (existingPlain || existingSynced || existingWords?.length) {
+    currentLyrics.value = {
+      plain: existingPlain,
+      synced: existingSynced,
+      words: existingWords,
+    };
     return;
   }
 
   try {
-    const [lyrics, lrcLyrics] = await api.getTrackLyrics(track);
-    currentLyrics.value = { plain: lyrics, synced: lrcLyrics };
-    if (lyrics || lrcLyrics) {
+    const [lyrics, lrcLyrics, wordLyrics] = await api.getTrackLyrics(track);
+    currentLyrics.value = {
+      plain: lyrics,
+      synced: lrcLyrics,
+      words: wordLyrics,
+    };
+    if (lyrics || lrcLyrics || wordLyrics?.length) {
       track.metadata = {
         ...track.metadata,
         ...(lyrics && { lyrics }),
         ...(lrcLyrics && { lrc_lyrics: lrcLyrics }),
+        ...(wordLyrics?.length && { word_lyrics: wordLyrics }),
       };
     }
   } catch (error) {
@@ -597,7 +618,19 @@ const lyricsEnabled = computed(() => karaokeMode.value);
 const lyricsTextColor = computed(() =>
   albumArtUrl.value ? "#FFFFFF" : isDark.value ? "#FFFFFF" : "#000000",
 );
-const { elapsedTime: lyricsElapsedTime } = useLyricsElapsedTime(lyricsEnabled);
+const accurateTime = computed(
+  () =>
+    store.activePlayer?.supported_features?.includes(
+      PlayerFeature.ACCURATE_TIME,
+    ) ?? false,
+);
+const usePlayerClock = computed(
+  () => accurateTime.value && !!currentLyrics.value.words?.length,
+);
+const { elapsedTime: lyricsElapsedTime } = useLyricsElapsedTime(
+  lyricsEnabled,
+  usePlayerClock,
+);
 
 const colorPalette = computed<ImageColorPalette>(() =>
   paletteFromServer(store.activePlayer?.current_media?.palette),

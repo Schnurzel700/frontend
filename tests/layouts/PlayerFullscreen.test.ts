@@ -32,9 +32,12 @@ vi.mock("@/plugins/api", async () => {
     providers: {},
     subscribe: vi.fn(() => vi.fn()),
     subscribe_multi: vi.fn(() => vi.fn()),
-    getTrackLyrics: vi.fn<MusicAssistantApi["getTrackLyrics"]>(),
-    getPodcastEpisodeTranscript:
-      vi.fn<MusicAssistantApi["getPodcastEpisodeTranscript"]>(),
+    getTrackLyrics: vi
+      .fn<MusicAssistantApi["getTrackLyrics"]>()
+      .mockResolvedValue([null, null, null]),
+    getPodcastEpisodeTranscript: vi
+      .fn<MusicAssistantApi["getPodcastEpisodeTranscript"]>()
+      .mockResolvedValue([null, null]),
     playerCommandSeek: vi.fn<MusicAssistantApi["playerCommandSeek"]>(),
     playMedia: vi.fn<MusicAssistantApi["playMedia"]>(),
     getBookmarks: vi.fn<MusicAssistantApi["getBookmarks"]>(),

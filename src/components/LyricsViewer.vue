@@ -52,7 +52,22 @@
         >
           <!-- Lyric text -->
           <template v-if="!line.isBreak">
-            {{ line.text }}
+            <template v-if="line.words?.length">
+              <template
+                v-for="(word, wordIndex) in line.words"
+                :key="wordIndex"
+              >
+                <span
+                  class="lyric-word"
+                  :class="{
+                    'lyric-word--active': isWordActive(line, index, wordIndex),
+                  }"
+                  >{{ word.text }}</span
+                >
+                <wbr v-if="wordIndex < line.words.length - 1" />
+              </template>
+            </template>
+            <template v-else>{{ line.text }}</template>
           </template>
           <!-- Musical break notes -->
           <template v-else>
@@ -105,6 +120,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { parseLrcLine } from "@/helpers/lrcParser";
 import {
+  MediaItemLyrics,
+  MediaItemLyricsWord,
   MediaType,
   PlayableMediaItemType,
   StreamDetails,
@@ -119,6 +136,8 @@ interface DisplayLine {
   text: string;
   isBreak: boolean;
   breakEnd?: number;
+  end?: number | null;
+  words?: MediaItemLyricsWord[] | null;
 }
 
 interface Props {
@@ -128,6 +147,8 @@ interface Props {
   textColor?: string;
   lyrics?: string | null;
   lrcLyrics?: string | null;
+  wordLyrics?: MediaItemLyrics[] | null;
+  accurateTime?: boolean;
   anticipation?: number;
   externalLoading?: boolean;
   highlightAhead?: boolean;
@@ -142,6 +163,8 @@ const props = withDefaults(defineProps<Props>(), {
   textColor: "#FFFFFF",
   lyrics: undefined,
   lrcLyrics: undefined,
+  wordLyrics: undefined,
+  accurateTime: false,
   anticipation: 0,
   externalLoading: false,
   highlightAhead: true,
@@ -183,6 +206,20 @@ const contentTransitionEnabled = ref(false);
 
 const effectivePosition = computed(() =>
   props.position === undefined ? undefined : props.position + props.offset,
+);
+
+const wordDocument = computed(
+  () =>
+    props.wordLyrics?.find((doc) => (doc.kind ?? "main") === "main") ??
+    props.wordLyrics?.[0],
+);
+
+// Word highlighting only makes sense when the player reports a precise clock
+// and the document actually carries word timings.
+const wordMode = computed(
+  () =>
+    props.accurateTime &&
+    !!wordDocument.value?.lines.some((line) => line.words?.length),
 );
 
 const setLineRef = (el: HTMLElement | null, index: number) => {
@@ -234,6 +271,9 @@ const getSyncedLyrics = () => {
 };
 
 const hasTimestamps = computed(() => {
+  if (wordMode.value) {
+    return true;
+  }
   if (displayLines.value.some((line) => line.time > 0)) {
     return true;
   }
@@ -259,6 +299,20 @@ const NOTE_COUNT = 7;
 const fetchLyrics = () => {
   loading.value = true;
   try {
+    if (wordDocument.value && wordMode.value) {
+      displayLines.value = wordDocument.value.lines
+        .filter((line) => line.words?.length)
+        .map((line) => ({
+          time: line.start ?? line.words?.[0]?.start ?? 0,
+          end: line.end ?? null,
+          text: line.text,
+          words: line.words ?? null,
+          isBreak: false,
+        }))
+        .sort((a, b) => a.time - b.time);
+      return;
+    }
+
     const syncedLyrics = getSyncedLyrics() || "";
     const plainLyrics = getPlainLyrics() || "";
 
@@ -401,6 +455,27 @@ const highlightLeadTime = computed(() =>
   props.highlightAhead ? LINE_TRANSITION_DURATION : 0,
 );
 
+const isWordActive = (
+  line: DisplayLine,
+  lineIndex: number,
+  wordIndex: number,
+): boolean => {
+  if (activeLyricIndex.value !== lineIndex) return false;
+  const word = line.words?.[wordIndex];
+  if (!word || word.start == null) return false;
+  const position = effectivePosition.value;
+  if (position === undefined || position < word.start) return false;
+  // A word without an end lasts until the next word, the line end, or the
+  // next line when the source does not provide one.
+  const end =
+    word.end ??
+    line.words?.[wordIndex + 1]?.start ??
+    line.end ??
+    displayLines.value[lineIndex + 1]?.time ??
+    Number.POSITIVE_INFINITY;
+  return position < end;
+};
+
 const findActiveLineIndex = (positionMs: number): number => {
   let index = -1;
   for (let i = 0; i < displayLines.value.length; i++) {
@@ -429,7 +504,13 @@ const computeTranslateY = (index: number) => {
 
 // Watch for lyrics data changes
 watch(
-  [() => props.mediaItem?.item_id, () => props.lyrics, () => props.lrcLyrics],
+  [
+    () => props.mediaItem?.item_id,
+    () => props.lyrics,
+    () => props.lrcLyrics,
+    () => props.wordLyrics,
+    () => props.accurateTime,
+  ],
   () => {
     activeLyricIndex.value = -1;
     contentTranslateY.value = 99999;
@@ -593,6 +674,15 @@ onBeforeUnmount(() => {
 .lyrics-line.active {
   opacity: 1;
   color: v-bind(textColor);
+}
+
+.lyric-word {
+  opacity: 0.45;
+  transition: opacity 0.15s linear;
+}
+
+.lyric-word--active {
+  opacity: 1;
 }
 
 /* Transcript text: prose alignment and spacing instead of sing-along styling */
