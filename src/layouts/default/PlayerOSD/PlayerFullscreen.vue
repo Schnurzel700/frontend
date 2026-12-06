@@ -15,6 +15,11 @@
       class="fullscreen-player-card"
       :style="[{ background: backgroundColor }, overlayVars]"
     >
+      <LyricsBackdrop
+        v-if="lyricsVisible && lyricsBackdrop"
+        :image="lyricsBackdrop"
+        :palette="store.activePlayer?.current_media?.palette"
+      />
       <VisualizerCanvas
         v-if="store.showFullscreenPlayer && visualizerActive"
         :preset="visualizerPresetPref"
@@ -510,6 +515,7 @@
 </template>
 
 <script setup lang="ts">
+import LyricsBackdrop from "@/components/LyricsBackdrop.vue";
 import LyricsViewer from "@/components/LyricsViewer.vue";
 import MarqueeText from "@/components/MarqueeText.vue";
 import PanelDragHandle from "@/components/PanelDragHandle.vue";
@@ -853,6 +859,10 @@ const accurateTime = computed(
       PlayerFeature.ACCURATE_TIME,
     ) ?? false,
 );
+const lyricsBackdrop = computed(() => {
+  const imageUrl = store.activePlayer?.current_media?.image_url;
+  return imageUrl ? getMediaImageUrl(imageUrl) : null;
+});
 // The player clock is only used for word-level lyrics; line-level lyrics keep
 // the queue clock they have always used.
 const usePlayerClock = computed(
@@ -1513,17 +1523,17 @@ const overlayVars = computed(() =>
 );
 
 watchEffect(() => {
-  // With a dominant visualizer the view is effectively dark content: force
-  // light text and a dark palette-gradient base. At low opacity (<=50%) the
-  // visualizer is only a faint overlay, so keep the completely normal
-  // theme/palette treatment instead of forcing the dark look. This component is
-  // permanently mounted via the OSD footer, so gate on the fullscreen player
-  // actually being open, or --text-color would stay forced app-wide.
-  if (
-    store.showFullscreenPlayer &&
-    visualizerActive.value &&
-    visualizerOpacityPref.value > 50
-  ) {
+  // With a dominant visualizer, or the lyrics stage behind them, the view is
+  // effectively dark content: force light text and a dark palette-gradient
+  // base. At low opacity (<=50%) the visualizer is only a faint overlay, so
+  // keep the completely normal theme/palette treatment instead of forcing the
+  // dark look. This component is permanently mounted via the OSD footer, so gate
+  // on the fullscreen player actually being open, or --text-color would stay
+  // forced app-wide.
+  const darkStage =
+    (visualizerActive.value && visualizerOpacityPref.value > 50) ||
+    (showLyrics.value && !!lyricsBackdrop.value);
+  if (store.showFullscreenPlayer && darkStage) {
     document.documentElement.style.setProperty("--text-color", "#ffffff");
     document.documentElement.style.setProperty(
       "--text-color-inverse",
@@ -1566,6 +1576,8 @@ onBeforeUnmount(() => {
 <style scoped>
 .fullscreen-player-card {
   box-sizing: border-box;
+  /* the lyrics stage sits behind every child at z-index -1 */
+  isolation: isolate;
   /* y is left to Vuetify, which holds it at auto from a more specific
      .v-dialog > .v-overlay__content > .v-card. That keeps the card scrollable
      when the viewport is too short for .player-bottom (flex-shrink: 0) to
