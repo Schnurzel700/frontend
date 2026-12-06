@@ -884,7 +884,6 @@ const lyricsBackdrop = computed(() => {
   const imageUrl = store.activePlayer?.current_media?.image_url;
   return imageUrl ? getMediaImageUrl(imageUrl) : null;
 });
-);
 const { elapsedTime: lyricsElapsedTime } = useLyricsElapsedTime(
   lyricsVisible,
   usePlayerClock,
@@ -2036,7 +2035,7 @@ button {
 @media (min-width: 600px) {
   .lyrics-wrapper :deep(.lyrics-line),
   .lyrics-wrapper :deep(.break-note) {
-    font-size: clamp(1.6rem, 3.5vw, 2.4rem);
+    font-size: calc(clamp(1.6rem, 3.5vw, 2.4rem) * var(--lyrics-scale, 1));
   }
 }
 
@@ -2044,7 +2043,7 @@ button {
 @media (min-width: 1280px) {
   .lyrics-wrapper :deep(.lyrics-line),
   .lyrics-wrapper :deep(.break-note) {
-    font-size: clamp(1.4rem, 2vw, 2.2rem);
+    font-size: calc(clamp(1.4rem, 2vw, 2.2rem) * var(--lyrics-scale, 1));
   }
 }
 
