@@ -165,8 +165,11 @@
             :lrc-lyrics="currentLyrics.synced"
             :word-lyrics="currentLyrics.words"
             :accurate-time="accurateTime"
+            :palette="store.activePlayer?.current_media?.palette"
+            mode="panel"
             :anticipation="10"
             :highlight-ahead="highlightAhead"
+            @seek="seekFromLyrics"
           />
         </div>
 
@@ -235,8 +238,11 @@
               :lrc-lyrics="currentLyrics.synced"
               :word-lyrics="currentLyrics.words"
               :accurate-time="accurateTime"
+              :palette="store.activePlayer?.current_media?.palette"
+              mode="panel"
               :highlight-ahead="highlightAhead"
               :text-color="lyricsTextColor"
+              @seek="seekFromLyrics"
             />
           </div>
         </div>
@@ -631,6 +637,11 @@ const { elapsedTime: lyricsElapsedTime } = useLyricsElapsedTime(
   lyricsEnabled,
   usePlayerClock,
 );
+
+const seekFromLyrics = (position: number) => {
+  const player = store.activePlayer;
+  if (player) api.playerCommandSeek(player.player_id, position);
+};
 
 const colorPalette = computed<ImageColorPalette>(() =>
   paletteFromServer(store.activePlayer?.current_media?.palette),
@@ -1208,7 +1219,7 @@ watch(
 }
 
 .karaoke-lyrics :deep(.lyrics-line) {
-  font-size: clamp(2rem, 4vw, 4rem);
+  font-size: calc(clamp(2rem, 4vw, 4rem) * var(--lyrics-scale, 1));
 }
 
 .karaoke-track-stack {
