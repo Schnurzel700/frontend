@@ -19,6 +19,7 @@
       :sync-disabled="syncDisabled"
       :highlight-ahead="highlightAhead"
       :scale="lyricsScale"
+      @seek="seekFromStage"
     />
     <!-- Non-synced lyrics: simple scrollable list (hidden in karaoke mode) -->
     <ScrollArea
@@ -181,6 +182,12 @@ const hasTimestamps = computed(() => {
     hasLrcTimestamps(getSyncedLyrics()) || hasLrcTimestamps(getPlainLyrics())
   );
 });
+
+// The seek command takes a player position, while the line carries the lyric
+// document's time. The user's offset sits between the two.
+const seekFromStage = (time: number) => {
+  emit("seek", Math.max(0, time - props.offset));
+};
 
 // Unsynchronised lyrics have no line clock, so they follow the song by their
 // share of its duration. A reader who scrolls takes over for a while.

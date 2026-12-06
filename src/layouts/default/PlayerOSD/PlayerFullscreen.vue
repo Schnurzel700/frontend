@@ -48,7 +48,7 @@
         </template>
         <template #append>
           <PlayerFullscreenHeaderControls
-            :lyrics-state="lyricsState"
+            :lyrics-state="headerLyricsState"
             :lyrics-active="showLyrics"
             :transcript-sync-enabled="transcriptSyncEnabled"
             :transcript-timed="!!currentLyrics.synced"
@@ -225,8 +225,11 @@
               :lrc-lyrics="currentLyrics.synced"
               :word-lyrics="currentLyrics.words"
               :accurate-time="accurateTime"
+              :palette="store.activePlayer?.current_media?.palette"
+              mode="fullscreen"
               :offset="lyricsOffset"
               :sync-disabled="isEpisode && !transcriptSyncEnabled"
+              @seek="seekFromLyrics"
             />
           </div>
           <!-- Unified queue list: played → now playing → up next (virtualized) -->
@@ -681,6 +684,11 @@ const chapterTimerNeeded = computed(
       (store.showQueueItems && canAddBookmark.value)),
 );
 
+const seekFromLyrics = (position: number) => {
+  const player = store.activePlayer;
+  if (player) api.playerCommandSeek(player.player_id, position);
+};
+
 const playingChapterClicked = (target: Pick<MediaItemChapter, "start">) => {
   const media = store.curQueueItem?.media_item;
   if (media) chapterClicked(media, target);
@@ -794,7 +802,16 @@ const lyricsState = computed<
 
 // Lyrics are reached through a dedicated button in the header and shown in
 // their own panel, independent of the queue list (which has its own toggle).
+// A global lyrics switch hides the controls and closes the panel.
+const lyricsEnabled = getPreference<boolean>("lyrics_enabled", true);
+const headerLyricsState = computed(() =>
+  lyricsEnabled.value ? lyricsState.value : "none",
+);
+
 const showLyrics = ref(false);
+watch(lyricsEnabled, (enabled) => {
+  if (!enabled) showLyrics.value = false;
+});
 
 // Whether the transcript auto-scrolls with playback. Only relevant for episodes;
 // the user can disconnect it when ad insertions drift the position out of sync.
